@@ -63,6 +63,7 @@ val COMMON_SPECIES = listOf(
 fun CatchEditScreen(
     catchId: Long?,
     spotId: Long?,
+    tripId: Long? = null,
     onDone: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -110,6 +111,17 @@ fun CatchEditScreen(
                 }
                 loaded = true
             }
+        }
+    }
+
+    // Registrando dentro de uma pescaria de outro dia: a hora começa no dia dessa pescaria
+    var tripDateApplied by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(tripId) {
+        if (catchId != null || tripId == null || tripDateApplied) return@LaunchedEffect
+        tripDateApplied = true
+        val t = repo.trips.get(tripId) ?: return@LaunchedEffect
+        if (formatDate(t.startedAt) != formatDate(System.currentTimeMillis())) {
+            caughtAt = repo.catches.listForTrip(tripId).maxOfOrNull { it.caughtAt } ?: t.startedAt
         }
     }
 
@@ -282,7 +294,7 @@ fun CatchEditScreen(
                             weatherFetched = weather != null && weatherAt == caughtAt,
                         )
                         settings.addFish(c.species)
-                        repo.saveCatch(c, original?.photos ?: emptyList())
+                        repo.saveCatch(c, original?.photos ?: emptyList(), chosenTrip = tripId)
                         onDone()
                     }
                 },

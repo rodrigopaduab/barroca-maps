@@ -47,6 +47,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -678,8 +680,17 @@ fun CevaMark(modifier: Modifier = Modifier) {
 @Composable
 private fun SpotCard(spot: Spot, onNavigate: () -> Unit, onDetails: () -> Unit) {
     val repo = rememberRepo()
-    val summaryFlow = remember(spot.id) { repo.catches.observeSummary(spot.id) }
-    val summary by summaryFlow.collectAsState(initial = SpotSummary(0, null))
+    val catchesFlow = remember(spot.id) { repo.catches.observeForSpot(spot.id) }
+    val catches by catchesFlow.collectAsState(initial = emptyList())
+    val tripsFlow = remember(spot.id) { repo.trips.observeForSpot(spot.id) }
+    val trips by tripsFlow.collectAsState(initial = emptyList())
+    val fishPhotos = remember(catches) { catches.flatMap { it.photos } }
+    // Banner: foto do local; sem ela, a foto de um peixe
+    val fishBanner = remember(fishPhotos.isEmpty()) { fishPhotos.randomOrNull() }
+    val banner = spot.photos.firstOrNull() ?: fishBanner
+    // Fotinhas: sorteadas a cada vez que o cartão abre, de pescarias diferentes
+    val thumbs = remember(catches, banner) { randomFishPhotos(catches, 4, exclude = banner) }
+    var bannerViewer by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -689,26 +700,29 @@ private fun SpotCard(spot: Spot, onNavigate: () -> Unit, onDetails: () -> Unit) 
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (banner != null) {
+            BannerPhoto(
+                banner,
+                height = 150,
+                label = if (spot.photos.isNotEmpty()) "foto do local" else null,
+                onClick = { bannerViewer = true },
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Canvas(Modifier.size(14.dp)) { drawCircle(pinComposeColor(spot.color)) }
             Text(spot.name, style = MaterialTheme.typography.headlineMedium)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AssistChip(
-                onClick = onDetails,
-                label = {
-                    Text(
-                        when (summary.catchCount) {
-                            0 -> "Nenhum peixe"
-                            1 -> "1 peixe"
-                            else -> "${summary.catchCount} peixes"
-                        }
-                    )
-                },
-            )
-            summary.lastCatchAt?.let { AssistChip(onClick = onDetails, label = { Text("último em ${formatDate(it).take(5)}") }) }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            AssistChip(onClick = onDetails, label = { Text(fishCount(catches.size)) })
+            if (trips.isNotEmpty()) {
+                AssistChip(onClick = onDetails, label = { Text(if (trips.size == 1) "1 pescaria" else "${trips.size} pescarias") })
+            }
+            catches.maxOfOrNull { it.caughtAt }?.let { AssistChip(onClick = onDetails, label = { Text("último em ${shortDay(it)}") }) }
         }
-        PhotoStrip(spot.photos, height = 120)
+        FishThumbRow(thumbs)
         if (spot.notes.isNotBlank()) {
             Text(spot.notes, maxLines = 3, style = MaterialTheme.typography.bodyLarge)
         }
@@ -745,6 +759,10 @@ private fun SpotCard(spot: Spot, onNavigate: () -> Unit, onDetails: () -> Unit) 
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
+    }
+    if (bannerViewer && banner != null) {
+        val list = spot.photos.ifEmpty { listOf(banner) }
+        PhotoViewer(list, list.indexOf(banner).coerceAtLeast(0)) { bannerViewer = false }
     }
 }
 

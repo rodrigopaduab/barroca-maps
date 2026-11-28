@@ -69,6 +69,19 @@ interface CatchDao {
     @Insert
     suspend fun insertAll(catches: List<Catch>)
 
+    @Query("SELECT * FROM catches WHERE tripId = :tripId ORDER BY caughtAt DESC")
+    fun observeForTrip(tripId: Long): Flow<List<Catch>>
+
+    @Query("SELECT * FROM catches WHERE tripId = :tripId")
+    suspend fun listForTrip(tripId: Long): List<Catch>
+
+    /** Peixes que ainda não estão em nenhuma pescaria (ex.: vindos de backup antigo). */
+    @Query("SELECT * FROM catches WHERE tripId IS NULL OR tripId NOT IN (SELECT id FROM trips) ORDER BY caughtAt")
+    suspend fun listLoose(): List<Catch>
+
+    @Query("UPDATE catches SET tripId = :to WHERE tripId = :from")
+    suspend fun moveTrip(from: Long, to: Long)
+
     @Query("SELECT spotId, COUNT(*) AS n FROM catches GROUP BY spotId")
     fun observeCounts(): Flow<List<SpotCount>>
 
@@ -83,4 +96,41 @@ interface CatchDao {
 
     @Delete
     suspend fun delete(c: Catch)
+}
+
+@Dao
+interface TripDao {
+    @Query("SELECT * FROM trips WHERE spotId = :spotId ORDER BY startedAt DESC, id DESC")
+    fun observeForSpot(spotId: Long): Flow<List<Trip>>
+
+    @Query("SELECT * FROM trips WHERE spotId = :spotId ORDER BY startedAt DESC, id DESC")
+    suspend fun listForSpot(spotId: Long): List<Trip>
+
+    @Query("SELECT * FROM trips WHERE id = :id")
+    fun observe(id: Long): Flow<Trip?>
+
+    @Query("SELECT * FROM trips WHERE id = :id")
+    suspend fun get(id: Long): Trip?
+
+    /** A pescaria mais nova do ponto dentro de um dia [from, to). */
+    @Query("SELECT * FROM trips WHERE spotId = :spotId AND startedAt >= :from AND startedAt < :to ORDER BY startedAt DESC, id DESC LIMIT 1")
+    suspend fun latestBetween(spotId: Long, from: Long, to: Long): Trip?
+
+    @Query("SELECT * FROM trips")
+    suspend fun listAll(): List<Trip>
+
+    @Query("DELETE FROM trips")
+    suspend fun deleteAll()
+
+    @Insert
+    suspend fun insertAll(trips: List<Trip>)
+
+    @Insert
+    suspend fun insert(t: Trip): Long
+
+    @Update
+    suspend fun update(t: Trip)
+
+    @Delete
+    suspend fun delete(t: Trip)
 }

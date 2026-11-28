@@ -8,12 +8,13 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Spot::class, Catch::class, Trail::class, TrailMark::class], version = 5, exportSchema = false)
+@Database(entities = [Spot::class, Catch::class, Trail::class, TrailMark::class, Trip::class], version = 6, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun spotDao(): SpotDao
     abstract fun catchDao(): CatchDao
     abstract fun trailDao(): TrailDao
+    abstract fun tripDao(): TripDao
 
     companion object {
         /** 0.1 -> 0.2: peixe principal e clima no ponto. Mantém tudo que já foi cadastrado. */
@@ -64,9 +65,35 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 0.7 -> 0.8: pescarias. Os peixes já registrados são agrupados automaticamente:
+         * uma pescaria por ponto e por dia (no fuso do celular). Nada é perdido.
+         */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `trips` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `spotId` INTEGER NOT NULL, " +
+                        "`startedAt` INTEGER NOT NULL, `name` TEXT NOT NULL, " +
+                        "FOREIGN KEY(`spotId`) REFERENCES `spots`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_trips_spotId` ON `trips` (`spotId`)")
+                db.execSQL("ALTER TABLE catches ADD COLUMN tripId INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_catches_tripId` ON `catches` (`tripId`)")
+                val day = "date(%s / 1000, 'unixepoch', 'localtime')"
+                db.execSQL(
+                    "INSERT INTO trips (spotId, startedAt, name) " +
+                        "SELECT spotId, MIN(caughtAt), '' FROM catches GROUP BY spotId, ${day.format("caughtAt")}"
+                )
+                db.execSQL(
+                    "UPDATE catches SET tripId = (SELECT t.id FROM trips t WHERE t.spotId = catches.spotId " +
+                        "AND ${day.format("t.startedAt")} = ${day.format("catches.caughtAt")} LIMIT 1)"
+                )
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "pesca.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

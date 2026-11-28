@@ -22,6 +22,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Phishing
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -69,7 +72,7 @@ fun SpotDetailScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onAddCatch: () -> Unit,
-    onOpenCatch: (Long) -> Unit,
+    onOpenTrip: (Long) -> Unit,
     onDeleted: () -> Unit,
     onFollowTrail: (Long) -> Unit = {},
 ) {
@@ -80,6 +83,9 @@ fun SpotDetailScreen(
     val catchesFlow = remember(spotId) { repo.catches.observeForSpot(spotId) }
     val spot by spotFlow.collectAsState(initial = null)
     val catches by catchesFlow.collectAsState(initial = emptyList())
+    val tripsFlow = remember(spotId) { repo.trips.observeForSpot(spotId) }
+    val trips by tripsFlow.collectAsState(initial = emptyList())
+    val catchesByTrip = remember(catches) { catches.groupBy { it.tripId } }
     var confirmDelete by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
     val trailsFlow = remember(spotId) { repo.trails.observeForSpot(spotId) }
@@ -109,13 +115,30 @@ fun SpotDetailScreen(
                 ),
             )
         },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onAddCatch,
-                icon = { Icon(Icons.Default.Add, null) },
-                text = { Text("Registrar peixe") },
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            )
+        bottomBar = {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { scope.launch { onOpenTrip(repo.newTrip(spotId)) } },
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp),
+                ) { Text("+ Nova pescaria", maxLines = 1) }
+                Button(
+                    onClick = onAddCatch,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp),
+                ) { Text("+ Registrar peixe", maxLines = 1) }
+            }
         },
     ) { padding ->
         val s = spot ?: return@Scaffold
@@ -123,7 +146,7 @@ fun SpotDetailScreen(
             Modifier
                 .padding(padding)
                 .fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 96.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (s.photos.isNotEmpty()) item { PhotoStrip(s.photos, height = 200) }
@@ -208,22 +231,22 @@ fun SpotDetailScreen(
             item {
                 HorizontalDivider()
                 Spacer(Modifier.size(8.dp))
-                Text(
-                    "Peixes (${catches.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("Pescarias (${trips.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text(fishCount(catches.size).lowercase(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
 
-            if (catches.isEmpty()) {
+            if (trips.isEmpty()) {
                 item {
                     Text(
-                        "Nenhum peixe registrado aqui ainda.",
+                        "Nenhuma pescaria aqui ainda. O primeiro peixe registrado no dia já cria uma.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            items(catches, key = { it.id }) { c -> CatchRow(c) { onOpenCatch(c.id) } }
+            items(trips, key = { "p${it.id}" }) { t -> TripCard(t, catchesByTrip[t.id].orEmpty()) { onOpenTrip(t.id) } }
         }
     }
 
@@ -264,7 +287,7 @@ fun SpotDetailScreen(
 }
 
 @Composable
-private fun CatchRow(c: Catch, onClick: () -> Unit) {
+fun CatchRow(c: Catch, onClick: () -> Unit) {
     Card(
         Modifier
             .fillMaxWidth()
@@ -292,7 +315,7 @@ private fun CatchRow(c: Catch, onClick: () -> Unit) {
                 ).joinToString(" · ")
                 if (medidas.isNotEmpty()) Text(medidas, style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    formatDateTime(c.caughtAt) + if (c.bait.isNotBlank()) " · isca: ${c.bait}" else "",
+                    hourOf(c.caughtAt) + if (c.bait.isNotBlank()) " · isca: ${c.bait}" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -8,6 +8,10 @@ import com.pesca.pontos.data.PhotoStore
 import com.pesca.pontos.data.Spot
 import com.pesca.pontos.data.Trail
 import com.pesca.pontos.data.TrailMark
+import com.pesca.pontos.data.Trip
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -33,17 +37,80 @@ class Repository(private val db: AppDatabase, val photos: PhotoStore) {
         newCatches: List<Catch>,
         newTrails: List<Trail> = emptyList(),
         newMarks: List<TrailMark> = emptyList(),
+        newTrips: List<Trip> = emptyList(),
     ) {
         db.withTransaction {
             trails.deleteAllMarks()
             trails.deleteAll()
             catches.deleteAll()
+            trips.deleteAll()
             spots.deleteAll()
             spots.insertAll(newSpots)
+            trips.insertAll(newTrips)
             catches.insertAll(newCatches)
             trails.insertAll(newTrails)
             trails.insertMarks(newMarks)
         }
+        organizeLooseCatches()
+    }
+
+    val trips get() = db.tripDao()
+
+    // ---------- pescarias ----------
+
+    private fun dayOf(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
+    private fun startOf(day: LocalDate): Long = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    /** A pescaria mais nova do ponto no dia de [at]; se não houver, cria uma (o primeiro peixe do dia cria a pescaria). */
+    suspend fun tripForDay(spotId: Long, at: Long): Long {
+        val day = dayOf(at)
+        trips.latestBetween(spotId, startOf(day), startOf(day.plusDays(1)))?.let { return it.id }
+        return trips.insert(Trip(spotId = spotId, startedAt = at))
+    }
+
+    /**
+     * Coloca em pescarias os peixes que ainda não têm uma (backups antigos, versões antigas).
+     * Agrupa por ponto e por dia. Pode rodar quantas vezes quiser: só mexe nos soltos.
+     */
+    suspend fun organizeLooseCatches() {
+        val loose = catches.listLoose()
+        if (loose.isEmpty()) return
+        db.withTransaction {
+            for (c in loose) catches.update(c.copy(tripId = tripForDay(c.spotId, c.caughtAt)))
+        }
+    }
+
+    suspend fun newTrip(spotId: Long): Long = trips.insert(Trip(spotId = spotId, startedAt = System.currentTimeMillis()))
+
+    /** Passa os peixes de [from] para [into] e apaga [from]. */
+    suspend fun mergeTrips(from: Trip, into: Trip) = db.withTransaction {
+        catches.moveTrip(from.id, into.id)
+        if (from.startedAt < into.startedAt && dayOf(from.startedAt) == dayOf(into.startedAt)) {
+            trips.update(into.copy(startedAt = from.startedAt))
+        }
+        trips.delete(from)
+    }
+
+    /** Muda o dia da pescaria; os peixes vão junto, mantendo o horário. O clima é buscado de novo. */
+    suspend fun changeTripDay(t: Trip, newDay: LocalDate) = db.withTransaction {
+        val zone = ZoneId.systemDefault()
+        val days = newDay.toEpochDay() - dayOf(t.startedAt).toEpochDay()
+        if (days == 0L) return@withTransaction
+        fun shift(m: Long) = Instant.ofEpochMilli(m).atZone(zone).plusDays(days).toInstant().toEpochMilli()
+        trips.update(t.copy(startedAt = shift(t.startedAt)))
+        for (c in catches.listForTrip(t.id)) {
+            catches.update(c.copy(caughtAt = shift(c.caughtAt), weatherFetched = false))
+        }
+    }
+
+    /** Apaga a pescaria e os peixes dela (com as fotos). */
+    suspend fun deleteTrip(t: Trip) {
+        val list = catches.listForTrip(t.id)
+        db.withTransaction {
+            list.forEach { catches.delete(it) }
+            trips.delete(t)
+        }
+        photos.delete(list.flatMap { it.photos })
     }
 
     val trails get() = db.trailDao()
@@ -129,7 +196,20 @@ class Repository(private val db: AppDatabase, val photos: PhotoStore) {
         photos.delete(spot.photos + catchPhotos)
     }
 
-    suspend fun saveCatch(c: Catch, originalPhotos: List<String>): Long {
+    /**
+     * Salva o peixe e decide a pescaria:
+     *  - [chosenTrip] (registrado de dentro de uma pescaria) tem prioridade;
+     *  - editando, continua na mesma pescaria, a não ser que a data tenha mudado de dia;
+     *  - senão, vai para a pescaria mais nova do dia no ponto (criando uma, se for o primeiro do dia).
+     */
+    suspend fun saveCatch(c0: Catch, originalPhotos: List<String>, chosenTrip: Long? = null): Long {
+        val current = c0.tripId?.let { trips.get(it) }
+        val tripId = when {
+            chosenTrip != null && trips.get(chosenTrip) != null -> chosenTrip
+            current != null && current.spotId == c0.spotId && dayOf(current.startedAt) == dayOf(c0.caughtAt) -> current.id
+            else -> tripForDay(c0.spotId, c0.caughtAt)
+        }
+        val c = c0.copy(tripId = tripId)
         val id = if (c.id == 0L) catches.insert(c) else { catches.update(c); c.id }
         photos.delete(originalPhotos - c.photos.toSet())
         return id

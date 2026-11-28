@@ -39,11 +39,13 @@ data class Spot(
             onDelete = ForeignKey.CASCADE,
         )
     ],
-    indices = [Index("spotId")],
+    indices = [Index("spotId"), Index("tripId")],
 )
 data class Catch(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val spotId: Long,
+    /** Pescaria (dia de pesca) a que o peixe pertence. null = ainda não organizado. */
+    val tripId: Long? = null,
     val species: String,
     val weightKg: Double? = null,
     val lengthCm: Double? = null,
@@ -58,6 +60,29 @@ data class Catch(
     val weatherWind: Double? = null,
     val weatherHumidity: Int? = null,
     val weatherFetched: Boolean = false,
+)
+
+/**
+ * Uma pescaria: uma ida ao ponto. Normalmente uma por dia, mas pode haver mais de uma no mesmo dia.
+ * O dia da pescaria é o dia de [startedAt].
+ */
+@Entity(
+    tableName = "trips",
+    foreignKeys = [
+        ForeignKey(
+            entity = Spot::class,
+            parentColumns = ["id"],
+            childColumns = ["spotId"],
+            onDelete = ForeignKey.CASCADE,
+        )
+    ],
+    indices = [Index("spotId")],
+)
+data class Trip(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val spotId: Long,
+    val startedAt: Long = System.currentTimeMillis(),
+    val name: String = "",
 )
 
 /** Resumo usado no cartão do mapa. */

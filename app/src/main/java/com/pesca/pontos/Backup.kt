@@ -6,6 +6,7 @@ import com.pesca.pontos.data.Catch
 import com.pesca.pontos.data.Spot
 import com.pesca.pontos.data.Trail
 import com.pesca.pontos.data.TrailMark
+import com.pesca.pontos.data.Trip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -17,7 +18,7 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Backup em arquivo .zip:
- *   ceva.json  -> pontos e peixes
+ *   ceva.json  -> pontos, pescarias, peixes e caminhos
  *   photos/    -> as fotos
  * O usuário escolhe onde salvar (Downloads, Google Drive, pendrive...).
  */
@@ -38,6 +39,7 @@ object Backup {
         val catches = repo.catches.listAll()
         val trails = repo.trails.listAll()
         val marks = repo.trails.listAllMarks()
+        val trips = repo.trips.listAll()
         val photoFiles = (spots.flatMap { it.photos } + catches.flatMap { it.photos })
             .map(::File).filter { it.isFile }.distinctBy { it.name }
 
@@ -48,6 +50,9 @@ object Backup {
             put("createdAt", System.currentTimeMillis())
             put("spots", JSONArray(spots.map(::spotToJson)))
             put("catches", JSONArray(catches.map(::catchToJson)))
+            put("trips", JSONArray(trips.map { t ->
+                JSONObject().apply { put("id", t.id); put("spotId", t.spotId); put("startedAt", t.startedAt); put("name", t.name) }
+            }))
             put("trails", JSONArray(trails.map { t ->
                 JSONObject().apply {
                     put("id", t.id); put("name", t.name); put("spotId", t.spotId ?: JSONObject.NULL)
@@ -130,8 +135,17 @@ object Backup {
             fun localPath(name: String) = File(photosDir, File(name).name).absolutePath
             val spots = j.getJSONArray("spots").let { arr -> List(arr.length()) { spotFromJson(arr.getJSONObject(it), ::localPath) } }
             val spotIds = spots.map { it.id }.toSet()
+            // Backups antigos não têm "trips": os peixes ficam soltos e são agrupados por dia ao restaurar.
+            val trips = j.optJSONArray("trips")?.let { arr ->
+                List(arr.length()) {
+                    val o = arr.getJSONObject(it)
+                    Trip(id = o.getLong("id"), spotId = o.getLong("spotId"), startedAt = o.optLong("startedAt"), name = o.optString("name"))
+                }
+            }.orEmpty().filter { it.spotId in spotIds }
+            val tripIds = trips.map { it.id }.toSet()
             val catches = j.getJSONArray("catches").let { arr -> List(arr.length()) { catchFromJson(arr.getJSONObject(it), ::localPath) } }
                 .filter { it.spotId in spotIds }
+                .map { c -> if (c.tripId != null && c.tripId !in tripIds) c.copy(tripId = null) else c }
 
             val trails = j.optJSONArray("trails")?.let { arr ->
                 List(arr.length()) {
@@ -157,7 +171,7 @@ object Backup {
             }.orEmpty().filter { it.trailId in trailIds }
 
             // 2) troca os dados (transação: se falhar, nada muda)
-            repo.replaceAll(spots, catches, trails, marks)
+            repo.replaceAll(spots, catches, trails, marks, trips)
 
             // 3) troca as fotos
             photosDir.listFiles()?.forEach { it.delete() }
@@ -216,7 +230,7 @@ object Backup {
     )
 
     private fun catchToJson(c: Catch) = JSONObject().apply {
-        put("id", c.id); put("spotId", c.spotId); put("species", c.species)
+        put("id", c.id); put("spotId", c.spotId); put("tripId", c.tripId ?: JSONObject.NULL); put("species", c.species)
         put("weightKg", c.weightKg ?: JSONObject.NULL); put("lengthCm", c.lengthCm ?: JSONObject.NULL)
         put("caughtAt", c.caughtAt); put("bait", c.bait); put("notes", c.notes)
         put("released", c.released); put("photos", names(c.photos))
@@ -228,6 +242,7 @@ object Backup {
     private fun catchFromJson(o: JSONObject, path: (String) -> String) = Catch(
         id = o.getLong("id"),
         spotId = o.getLong("spotId"),
+        tripId = if (o.has("tripId") && !o.isNull("tripId")) o.getLong("tripId") else null,
         species = o.getString("species"),
         weightKg = o.doubleOrNull("weightKg"),
         lengthCm = o.doubleOrNull("lengthCm"),

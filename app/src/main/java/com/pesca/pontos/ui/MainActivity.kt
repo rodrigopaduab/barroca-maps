@@ -21,7 +21,10 @@ class MainActivity : ComponentActivity() {
         val app = application as PescaApp
         val settings = app.settings
         // Ao abrir o app, tenta completar o clima dos pontos marcados sem internet
-        lifecycleScope.launch { app.repo.fillMissingWeather() }
+        lifecycleScope.launch {
+            app.repo.organizeLooseCatches() // peixes antigos/importados entram em pescarias por dia
+            app.repo.fillMissingWeather()
+        }
         setContent {
             CevaTheme(theme = settings.theme, bigText = settings.bigText) {
                 Surface(color = MaterialTheme.colorScheme.background) {
@@ -41,13 +44,15 @@ object Routes {
     const val NEW_SPOT = "newspot?lat={lat}&lng={lng}"
     const val SPOT = "spot/{spotId}"
     const val EDIT_SPOT = "spot/{spotId}/edit"
-    const val NEW_CATCH = "spot/{spotId}/catch/new"
+    const val NEW_CATCH = "spot/{spotId}/catch/new?trip={tripId}"
+    const val TRIP = "trip/{tripId}"
+    fun trip(id: Long) = "trip/$id"
     const val EDIT_CATCH = "catch/{catchId}/edit"
 
     fun newSpot(lat: Double, lng: Double) = "newspot?lat=$lat&lng=$lng"
     fun spot(id: Long) = "spot/$id"
     fun editSpot(id: Long) = "spot/$id/edit"
-    fun newCatch(spotId: Long) = "spot/$spotId/catch/new"
+    fun newCatch(spotId: Long, tripId: Long? = null) = "spot/$spotId/catch/new?trip=${tripId ?: -1}"
     fun editCatch(id: Long) = "catch/$id/edit"
 }
 
@@ -123,7 +128,7 @@ fun AppNav() {
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate(Routes.editSpot(id)) },
                 onAddCatch = { nav.navigate(Routes.newCatch(id)) },
-                onOpenCatch = { catchId -> nav.navigate(Routes.editCatch(catchId)) },
+                onOpenTrip = { tripId -> nav.navigate(Routes.trip(tripId)) },
                 onDeleted = { nav.popBackStack(Routes.MAP, inclusive = false) },
                 onFollowTrail = { trailId ->
                     app.repo.followTrailId = trailId
@@ -143,11 +148,27 @@ fun AppNav() {
             )
         }
 
-        composable(Routes.NEW_CATCH, arguments = listOf(navArgument("spotId") { type = NavType.LongType })) { entry ->
+        composable(
+            Routes.NEW_CATCH,
+            arguments = listOf(
+                navArgument("spotId") { type = NavType.LongType },
+                navArgument("tripId") { type = NavType.LongType; defaultValue = -1L },
+            ),
+        ) { entry ->
             CatchEditScreen(
                 catchId = null,
                 spotId = entry.arguments!!.getLong("spotId"),
+                tripId = entry.arguments!!.getLong("tripId").takeIf { it > 0 },
                 onDone = { nav.popBackStack() },
+            )
+        }
+
+        composable(Routes.TRIP, arguments = listOf(navArgument("tripId") { type = NavType.LongType })) { entry ->
+            TripScreen(
+                tripId = entry.arguments!!.getLong("tripId"),
+                onBack = { nav.popBackStack() },
+                onAddCatch = { spotId, tripId -> nav.navigate(Routes.newCatch(spotId, tripId)) },
+                onOpenCatch = { catchId -> nav.navigate(Routes.editCatch(catchId)) },
             )
         }
 
