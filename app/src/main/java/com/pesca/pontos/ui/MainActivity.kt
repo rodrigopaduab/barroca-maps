@@ -46,6 +46,9 @@ object Routes {
     const val EDIT_SPOT = "spot/{spotId}/edit"
     const val NEW_CATCH = "spot/{spotId}/catch/new?trip={tripId}"
     const val TRIP = "trip/{tripId}"
+    const val CHECKLISTS = "checklists"
+    const val CHECKLIST = "checklist/{checklistId}"
+    fun checklist(id: Long) = "checklist/$id"
     fun trip(id: Long) = "trip/$id"
     const val EDIT_CATCH = "catch/{catchId}/edit"
 
@@ -69,6 +72,20 @@ fun AppNav() {
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onList = { nav.navigate(Routes.LIST) },
                 onEditTrail = { id -> nav.navigate(Routes.editTrail(id)) },
+                onChecklists = { nav.navigate(Routes.CHECKLISTS) },
+            )
+        }
+
+        composable(Routes.CHECKLISTS) {
+            ChecklistsScreen(onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate(Routes.checklist(id)) })
+        }
+
+        composable(Routes.CHECKLIST, arguments = listOf(navArgument("checklistId") { type = NavType.LongType })) { entry ->
+            ChecklistScreen(
+                checklistId = entry.arguments!!.getLong("checklistId"),
+                onBack = { nav.popBackStack() },
+                // duplicar: abre a cópia no lugar da original
+                onOpen = { id -> nav.popBackStack(); nav.navigate(Routes.checklist(id)) },
             )
         }
 

@@ -38,8 +38,17 @@ class Repository(private val db: AppDatabase, val photos: PhotoStore) {
         newTrails: List<Trail> = emptyList(),
         newMarks: List<TrailMark> = emptyList(),
         newTrips: List<Trip> = emptyList(),
+        newChecklists: List<com.pesca.pontos.data.Checklist>? = null,
+        newChecklistItems: List<com.pesca.pontos.data.ChecklistItem> = emptyList(),
     ) {
         db.withTransaction {
+            // backups antigos não têm check-lists: nesse caso os do celular são mantidos
+            if (newChecklists != null) {
+                checklists.deleteAllItems()
+                checklists.deleteAll()
+                checklists.insertAll(newChecklists)
+                checklists.insertItems(newChecklistItems)
+            }
             trails.deleteAllMarks()
             trails.deleteAll()
             catches.deleteAll()
@@ -55,6 +64,15 @@ class Repository(private val db: AppDatabase, val photos: PhotoStore) {
     }
 
     val trips get() = db.tripDao()
+    val checklists get() = db.checklistDao()
+
+    suspend fun duplicateChecklist(id: Long): Long = db.withTransaction {
+        val c = checklists.get(id) ?: return@withTransaction 0L
+        val now = System.currentTimeMillis()
+        val newId = checklists.insert(com.pesca.pontos.data.Checklist(name = "${c.name} (cópia)", createdAt = now, updatedAt = now))
+        checklists.insertItems(checklists.items(id).map { it.copy(id = 0, checklistId = newId, done = false) })
+        newId
+    }
 
     // ---------- pescarias ----------
 

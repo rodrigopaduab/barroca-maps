@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SignalCellularOff
 import androidx.compose.material.icons.filled.ViewWeek
@@ -421,3 +422,13 @@ fun CenterButton(onClick: () -> Unit) {
     }
 }
 
+
+/** Botão redondo dos check-lists, igual aos outros controles do mapa. */
+@Composable
+fun ChecklistButton(onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = CircleShape, color = Dark, shadowElevation = 4.dp, modifier = Modifier.size(46.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Checklist, "Check-lists", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(24.dp))
+        }
+    }
+}

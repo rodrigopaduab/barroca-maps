@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -110,6 +112,7 @@ fun MapScreen(
     onSettings: () -> Unit,
     onList: () -> Unit,
     onEditTrail: (Long) -> Unit = {},
+    onChecklists: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val repo = rememberRepo()
@@ -326,18 +329,29 @@ fun MapScreen(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             ) {
-                CevaMark(Modifier.size(width = 22.dp, height = 28.dp))
-                Spacer(Modifier.size(4.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Barroca", style = BrandStyle, maxLines = 1)
-                    Text(
-                        "MAPS",
-                        color = MaterialTheme.colorScheme.secondary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 3.sp,
-                    )
+                CevaMark(Modifier.size(width = 34.dp, height = 43.dp))
+                Spacer(Modifier.size(7.dp))
+                // "MAPS" esticado para ter exatamente a largura de "Barroca"
+                Column(Modifier.width(IntrinsicSize.Max)) {
+                    Text("Barroca", style = BrandStyle.copy(fontSize = 21.sp), maxLines = 1, softWrap = false)
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 1.5.dp, end = 1.dp),
+                    ) {
+                        "MAPS".forEach { ch ->
+                            Text(
+                                ch.toString(),
+                                color = MaterialTheme.colorScheme.secondary,
+                                fontSize = 13.sp,
+                                lineHeight = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
                 }
+                Spacer(Modifier.weight(1f))
                 FilledIconButton(
                     onClick = { settings.updateSatellite(!settings.satellite) },
                     colors = IconButtonDefaults.filledIconButtonColors(
@@ -420,6 +434,7 @@ fun MapScreen(
                     Toast.makeText(context, "Procurando o GPS...", Toast.LENGTH_SHORT).show()
                 }
             }
+            ChecklistButton(onChecklists)
         }
 
         // Parte de baixo

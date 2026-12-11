@@ -40,6 +40,8 @@ object Backup {
         val trails = repo.trails.listAll()
         val marks = repo.trails.listAllMarks()
         val trips = repo.trips.listAll()
+        val checklists = repo.checklists.listAll()
+        val checkItems = repo.checklists.listAllItems()
         val photoFiles = (spots.flatMap { it.photos } + catches.flatMap { it.photos })
             .map(::File).filter { it.isFile }.distinctBy { it.name }
 
@@ -52,6 +54,12 @@ object Backup {
             put("catches", JSONArray(catches.map(::catchToJson)))
             put("trips", JSONArray(trips.map { t ->
                 JSONObject().apply { put("id", t.id); put("spotId", t.spotId); put("startedAt", t.startedAt); put("name", t.name) }
+            }))
+            put("checklists", JSONArray(checklists.map { c ->
+                JSONObject().apply { put("id", c.id); put("name", c.name); put("createdAt", c.createdAt); put("updatedAt", c.updatedAt) }
+            }))
+            put("checklistItems", JSONArray(checkItems.map { i ->
+                JSONObject().apply { put("id", i.id); put("checklistId", i.checklistId); put("text", i.text); put("done", i.done); put("position", i.position) }
             }))
             put("trails", JSONArray(trails.map { t ->
                 JSONObject().apply {
@@ -170,8 +178,28 @@ object Backup {
                 }
             }.orEmpty().filter { it.trailId in trailIds }
 
+            val checklists = j.optJSONArray("checklists")?.let { arr ->
+                List(arr.length()) {
+                    val o = arr.getJSONObject(it)
+                    com.pesca.pontos.data.Checklist(
+                        id = o.getLong("id"), name = o.optString("name"),
+                        createdAt = o.optLong("createdAt"), updatedAt = o.optLong("updatedAt"),
+                    )
+                }
+            }
+            val checklistIds = checklists.orEmpty().map { it.id }.toSet()
+            val checkItems = j.optJSONArray("checklistItems")?.let { arr ->
+                List(arr.length()) {
+                    val o = arr.getJSONObject(it)
+                    com.pesca.pontos.data.ChecklistItem(
+                        id = o.getLong("id"), checklistId = o.getLong("checklistId"), text = o.optString("text"),
+                        done = o.optBoolean("done"), position = o.optInt("position"),
+                    )
+                }
+            }.orEmpty().filter { it.checklistId in checklistIds }
+
             // 2) troca os dados (transação: se falhar, nada muda)
-            repo.replaceAll(spots, catches, trails, marks, trips)
+            repo.replaceAll(spots, catches, trails, marks, trips, checklists, checkItems)
 
             // 3) troca as fotos
             photosDir.listFiles()?.forEach { it.delete() }
