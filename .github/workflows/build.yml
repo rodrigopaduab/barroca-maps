@@ -9,6 +9,11 @@ on:
     branches: [ main ]
     tags: [ 'v*' ]
   workflow_dispatch:
+    inputs:
+      oficial:
+        description: "Versão oficial a publicar (ex.: 1.0.0). Vazio = só compilar."
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -40,7 +45,10 @@ jobs:
 
       - name: Nomear o APK
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then NAME="barroca-maps-${GITHUB_REF_NAME}.apk"; else NAME="barroca-maps-teste.apk"; fi
+          VER="${{ github.event.inputs.oficial }}"
+          if [[ -n "$VER" ]]; then NAME="barroca-maps-v${VER}.apk"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then NAME="barroca-maps-${GITHUB_REF_NAME}.apk"
+          else NAME="barroca-maps-teste.apk"; fi
           cp app/build/outputs/apk/debug/app-debug.apk "$NAME"
           echo "APK=$NAME" >> "$GITHUB_ENV"
 
@@ -50,7 +58,7 @@ jobs:
           path: ${{ env.APK }}
 
       - name: Atualizar versão de teste
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event.inputs.oficial == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -64,3 +72,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" "$APK" --title "Barroca Maps ${GITHUB_REF_NAME#v}" --generate-notes
+
+      - name: Publicar versão oficial (disparo manual)
+        if: github.event.inputs.oficial != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ github.event.inputs.oficial }}
+        run: gh release create "v$VER" "$APK" --target "$GITHUB_SHA" --title "Barroca Maps $VER" --generate-notes --latest
